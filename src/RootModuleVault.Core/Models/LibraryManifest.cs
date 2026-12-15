@@ -65,6 +65,9 @@ public sealed class LibraryModuleEntry
     [JsonPropertyName("sourceHost")]
     public string? SourceHost { get; set; }
 
+    [JsonPropertyName("repositoryUrl")]
+    public string? RepositoryUrl { get; set; }
+
     /// <summary>module.prop banner= (https URL or local filename).</summary>
     [JsonPropertyName("bannerUrl")]
     public string? BannerUrl { get; set; }
@@ -72,9 +75,13 @@ public sealed class LibraryModuleEntry
     [JsonPropertyName("webuiIcon")]
     public string? WebuiIcon { get; set; }
 
-    /// <summary>Cached card image under the library folder, e.g. modules/id.banner.jpg.</summary>
+    /// <summary>Cached banner image under the library folder, e.g. modules/id.banner.jpg.</summary>
     [JsonPropertyName("bannerRelativePath")]
     public string? BannerRelativePath { get; set; }
+
+    /// <summary>Cached icon image under the library folder, e.g. modules/id.icon.png.</summary>
+    [JsonPropertyName("iconRelativePath")]
+    public string? IconRelativePath { get; set; }
 
     [JsonPropertyName("sizeBytes")]
     public long? SizeBytes { get; set; }

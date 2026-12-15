@@ -11,7 +11,7 @@ public static class LiveLogUiBatching
     /// <summary>In-memory live tail (older lines are dropped; no disk scrollback).</summary>
     public const int MaxLiveLines = 500;
 
-    /// <summary>Max lines rendered in the AvaloniaEdit viewer.</summary>
+    /// <summary>Max lines rendered in the ADB log viewer.</summary>
     public const int MaxViewerLines = 2_000;
 
     public const int MaxPendingLines = 1_000;

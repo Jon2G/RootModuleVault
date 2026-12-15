@@ -56,6 +56,7 @@ internal static class ModuleListing
                 Description = prop.Description,
                 UpdateJson = prop.UpdateJson,
                 SourceHost = sourceHost,
+                RepositoryUrl = prop.Repository,
                 BannerUrl = prop.Banner,
                 WebuiIcon = prop.WebuiIcon,
                 SizeBytes = size,

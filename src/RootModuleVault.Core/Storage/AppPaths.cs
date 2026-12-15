@@ -43,6 +43,9 @@ public static class AppPaths
         }
     }
 
+    /// <summary>%AppData%\RootModuleVault\settings.json</summary>
+    public static string SettingsFilePath => Path.Combine(DataRoot, "settings.json");
+
     /// <summary>Legacy Documents\RootModuleVault\libraries (pre-AppData).</summary>
     public static string LegacyDocumentsLibrariesRoot
     {

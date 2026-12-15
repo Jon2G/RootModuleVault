@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Migrated `RootModuleVault.Desktop` from Avalonia 12 to standard .NET 10 WPF (`net10.0-windows`) with the built-in Fluent theme (`ThemeMode="System"`) and a built-in read-only WPF `TextBox` ADB console (zero third-party UI dependencies).
 - Removed the ADB log tab; commands stream live into the bottom console instead of a capped ListBox snapshot.
 - Module card banners from `module.prop` `banner=` (local file or https URL, e.g. Meow Zygisk / ReZygisk) and `webuiIcon=` fallback; cached under `%AppData%\RootModuleVault\cache\banners\` and beside library zips as `modules/<id>.banner.*`.
 - Installed and library list UI shows the resolved banner thumbnail next to each module card.

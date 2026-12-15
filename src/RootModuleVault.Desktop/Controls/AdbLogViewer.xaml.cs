@@ -1,9 +1,8 @@
 using System.ComponentModel;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Input.Platform;
-using Avalonia.Interactivity;
-using Avalonia.Threading;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
 using RootModuleVault.Core.Adb;
 using RootModuleVault.Core.Logging;
 
@@ -21,42 +20,27 @@ public partial class AdbLogViewer : UserControl
     public AdbLogViewer()
     {
         InitializeComponent();
-        DisableLiveLogUndo();
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
-        IsVisibleProperty.Changed.AddClassHandler<AdbLogViewer>((viewer, _) => viewer.OnIsVisibleChanged());
-        AutoScrollBox.IsCheckedChanged += OnAutoScrollChanged;
-        LogEditor.TextArea.TextView.ScrollOffsetChanged += OnScrollOffsetChanged;
+        IsVisibleChanged += OnIsVisibleChanged;
+        AutoScrollBox.Checked += OnAutoScrollChanged;
+        AutoScrollBox.Unchecked += OnAutoScrollChanged;
     }
 
-    private void DisableLiveLogUndo()
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (LogEditor?.Document is null)
-            return;
-
-        LogEditor.Document.UndoStack.SizeLimit = 0;
-        LogEditor.Document.UndoStack.ClearAll();
-    }
-
-    private void ClearLiveLogUndo()
-    {
-        LogEditor.Document.UndoStack.ClearAll();
-    }
-
-    private void OnLoaded(object? sender, RoutedEventArgs e)
-    {
-        DisableLiveLogUndo();
         SyncDocumentFromSession(forceRebuild: true);
     }
 
-    private void OnIsVisibleChanged()
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (!IsVisible || !_documentDirty)
             return;
+
         SyncDocumentFromSession(forceRebuild: true);
     }
 
-    private void OnDataContextChanged(object? sender, EventArgs e)
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         DetachSession();
         if (DataContext is AdbCommandLog session)
@@ -77,6 +61,7 @@ public partial class AdbLogViewer : UserControl
     {
         if (_session is null)
             return;
+
         _session.LiveLinesChanged -= OnLiveLinesChanged;
         _session.PropertyChanged -= OnSessionPropertyChanged;
         _session = null;
@@ -87,7 +72,9 @@ public partial class AdbLogViewer : UserControl
         if (e.PropertyName != nameof(AdbCommandLog.AutoScrollLiveLog) || _session is null)
             return;
 
-        AutoScrollBox.IsChecked = _session.AutoScrollLiveLog;
+        if (AutoScrollBox.IsChecked != _session.AutoScrollLiveLog)
+            AutoScrollBox.IsChecked = _session.AutoScrollLiveLog;
+
         if (_session.AutoScrollLiveLog)
         {
             _userAtBottom = true;
@@ -96,10 +83,11 @@ public partial class AdbLogViewer : UserControl
         }
     }
 
-    private void OnAutoScrollChanged(object? sender, RoutedEventArgs e)
+    private void OnAutoScrollChanged(object sender, RoutedEventArgs e)
     {
         if (_session is null)
             return;
+
         _session.AutoScrollLiveLog = AutoScrollBox.IsChecked == true;
         if (_session.AutoScrollLiveLog)
         {
@@ -108,34 +96,40 @@ public partial class AdbLogViewer : UserControl
         }
     }
 
-    private void OnScrollOffsetChanged(object? sender, EventArgs e)
+    private void OnLogScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (_ignoreScrollEvents)
             return;
 
-        var textView = LogEditor.TextArea.TextView;
-        if (textView.Bounds.Height <= 0 || textView.DocumentHeight <= 0)
+        if (e.ViewportHeight <= 0 || e.ExtentHeight <= 0)
             return;
 
-        _userAtBottom = IsViewportAtBottom();
+        if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0)
+        {
+            if (_session?.AutoScrollLiveLog == true || _userAtBottom)
+                ScrollToEndGuarded();
+            return;
+        }
+
+        if (e.VerticalChange == 0)
+            return;
+
+        _userAtBottom = IsViewportAtBottom(e.VerticalOffset, e.ViewportHeight, e.ExtentHeight);
         if (_session is not null)
             _session.AutoScrollLiveLog = _userAtBottom;
     }
 
-    private bool IsViewportAtBottom()
+    private static bool IsViewportAtBottom(double verticalOffset, double viewportHeight, double extentHeight)
     {
-        var textView = LogEditor.TextArea.TextView;
-        var extent = textView.DocumentHeight;
-        var viewport = textView.Bounds.Height;
-        if (extent <= viewport + 1)
+        if (extentHeight <= viewportHeight + 1)
             return true;
 
-        var maxOffset = Math.Max(0, extent - viewport);
-        return textView.ScrollOffset.Y >= maxOffset - 8;
+        var maxOffset = Math.Max(0, extentHeight - viewportHeight);
+        return verticalOffset >= maxOffset - 8;
     }
 
     private void OnLiveLinesChanged(object? sender, EventArgs e)
-        => Dispatcher.UIThread.Post(() => SyncDocumentFromSession(forceRebuild: false));
+        => Dispatcher.BeginInvoke(() => SyncDocumentFromSession(forceRebuild: false));
 
     private void SyncDocumentFromSession(bool forceRebuild)
     {
@@ -174,25 +168,25 @@ public partial class AdbLogViewer : UserControl
 
     private void RebuildDocument()
     {
-        if (_session is null || LogEditor.Document is null)
+        if (_session is null)
             return;
 
         var lines = _session.LiveLines;
         var take = Math.Min(lines.Count, LiveLogUiBatching.MaxViewerLines);
         var start = lines.Count - take;
 
-        using (LogEditor.Document.RunUpdate())
+        _ignoreScrollEvents = true;
+        try
         {
-            LogEditor.Document.Text = "";
-            for (var i = 0; i < take; i++)
-            {
-                if (i > 0)
-                    LogEditor.Document.Insert(LogEditor.Document.TextLength, Environment.NewLine);
-                LogEditor.Document.Insert(LogEditor.Document.TextLength, lines[start + i]);
-            }
+            LogTextBox.Text = take > 0
+                ? string.Join(Environment.NewLine, lines.Skip(start).Take(take))
+                : "";
+        }
+        finally
+        {
+            _ignoreScrollEvents = false;
         }
 
-        ClearLiveLogUndo();
         _syncedLiveCount = lines.Count;
         _syncedFirstLine = lines.Count > 0 ? lines[0] : null;
         MaybeScrollToEnd();
@@ -200,50 +194,51 @@ public partial class AdbLogViewer : UserControl
 
     private void AppendFrom(int index)
     {
-        if (_session is null || LogEditor.Document is null)
+        if (_session is null)
             return;
 
-        using (LogEditor.Document.RunUpdate())
+        var sb = new StringBuilder();
+        var hasExisting = LogTextBox.Text.Length > 0;
+        for (var i = index; i < _session.LiveLines.Count; i++)
         {
-            for (var i = index; i < _session.LiveLines.Count; i++)
-            {
-                if (LogEditor.Document.TextLength > 0)
-                    LogEditor.Document.Insert(LogEditor.Document.TextLength, Environment.NewLine);
-                LogEditor.Document.Insert(LogEditor.Document.TextLength, _session.LiveLines[i]);
-            }
+            if (hasExisting || sb.Length > 0)
+                sb.AppendLine();
+            sb.Append(_session.LiveLines[i]);
         }
 
-        ClearLiveLogUndo();
-        TrimDocumentToViewerCap();
+        _ignoreScrollEvents = true;
+        try
+        {
+            LogTextBox.AppendText(sb.ToString());
+        }
+        finally
+        {
+            _ignoreScrollEvents = false;
+        }
+
+        if (LogTextBox.LineCount > LiveLogUiBatching.MaxViewerLines)
+        {
+            RebuildDocument();
+            return;
+        }
+
         _syncedLiveCount = _session.LiveLines.Count;
         _syncedFirstLine = _session.LiveLines.Count > 0 ? _session.LiveLines[0] : null;
         MaybeScrollToEnd();
     }
 
-    private void TrimDocumentToViewerCap()
-    {
-        if (LogEditor.Document is null)
-            return;
-
-        var max = LiveLogUiBatching.MaxViewerLines;
-        while (LogEditor.Document.LineCount > max)
-        {
-            var first = LogEditor.Document.GetLineByNumber(1);
-            var removeLen = first.TotalLength;
-            if (removeLen <= 0)
-                break;
-            LogEditor.Document.Remove(0, removeLen);
-        }
-
-        ClearLiveLogUndo();
-    }
-
     private void ClearDocument()
     {
-        if (LogEditor.Document is null)
-            return;
-        LogEditor.Document.Text = "";
-        ClearLiveLogUndo();
+        _ignoreScrollEvents = true;
+        try
+        {
+            LogTextBox.Clear();
+        }
+        finally
+        {
+            _ignoreScrollEvents = false;
+        }
+
         _syncedLiveCount = 0;
         _syncedFirstLine = null;
     }
@@ -253,11 +248,16 @@ public partial class AdbLogViewer : UserControl
         if (_session?.AutoScrollLiveLog != true && !_userAtBottom)
             return;
 
+        ScrollToEndGuarded();
+    }
+
+    private void ScrollToEndGuarded()
+    {
         _ignoreScrollEvents = true;
         try
         {
-            LogEditor.CaretOffset = LogEditor.Document.TextLength;
-            LogEditor.ScrollToEnd();
+            LogTextBox.CaretIndex = LogTextBox.Text.Length;
+            LogTextBox.ScrollToEnd();
         }
         finally
         {
@@ -266,24 +266,32 @@ public partial class AdbLogViewer : UserControl
         }
     }
 
-    private async void OnCopyAllClick(object? sender, RoutedEventArgs e)
-    {
-        var text = LogEditor.Document?.Text ?? "";
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null)
-            await clipboard.SetTextAsync(text);
-    }
+    private void OnCopyAllClick(object sender, RoutedEventArgs e)
+        => TrySetClipboardText(LogTextBox.Text);
 
-    private async void OnCopySelectionClick(object? sender, RoutedEventArgs e)
+    private void OnCopySelectionClick(object sender, RoutedEventArgs e)
     {
-        var text = LogEditor.SelectedText;
+        var text = LogTextBox.SelectedText;
         if (string.IsNullOrEmpty(text))
-            text = LogEditor.Document?.Text ?? "";
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null)
-            await clipboard.SetTextAsync(text);
+            text = LogTextBox.Text;
+        TrySetClipboardText(text);
     }
 
-    private void OnSelectAllClick(object? sender, RoutedEventArgs e)
-        => LogEditor.SelectAll();
+    private void OnSelectAllClick(object sender, RoutedEventArgs e)
+    {
+        LogTextBox.Focus();
+        LogTextBox.SelectAll();
+    }
+
+    private static void TrySetClipboardText(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text ?? "");
+        }
+        catch (ExternalException)
+        {
+            // Clipboard can be transiently locked by another Windows process.
+        }
+    }
 }

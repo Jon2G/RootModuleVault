@@ -13,6 +13,7 @@ namespace RootModuleVault.Core.Composition;
 public sealed class AppServices
 {
     public AdbCommandLog CommandLog { get; }
+    public string AdbExecutablePath { get; }
     public AdbClient Adb { get; }
     public RootManagerSelector ManagerSelector { get; }
     public ModuleZipParser ZipParser { get; }
@@ -25,9 +26,10 @@ public sealed class AppServices
     public AppServices(string? adbPath = null, AdbCommandLog? commandLog = null)
     {
         CommandLog = commandLog ?? new AdbCommandLog();
-        Adb = adbPath is null
-            ? AdbClient.CreateDefault(CommandLog)
-            : new AdbClient(adbPath, CommandLog);
+        AdbExecutablePath = adbPath
+                            ?? AdbDiscovery.FindAdbPath()
+                            ?? (OperatingSystem.IsWindows() ? "adb.exe" : "adb");
+        Adb = new AdbClient(AdbExecutablePath, CommandLog);
         ManagerSelector = new RootManagerSelector(Adb);
         ZipParser = new ModuleZipParser();
         BannerResolver = new ModuleBannerResolver();
@@ -37,18 +39,21 @@ public sealed class AppServices
         RestoreEngine = new StagedRestoreEngine(Adb, LibraryStore);
     }
 
-    public static AppServices? TryCreate(out string? error, AdbCommandLog? commandLog = null)
+    public static AppServices? TryCreate(
+        out string? error,
+        AdbCommandLog? commandLog = null,
+        string? configuredAdbPath = null)
     {
         try
         {
-            var path = AdbDiscovery.FindAdbPath();
-            if (path is null)
+            var resolution = AdbDiscovery.ResolveAdbPath(configuredAdbPath);
+            if (resolution.ResolvedPath is null)
             {
-                error = "adb not found. Install Android platform-tools or add adb to PATH.";
+                error = resolution.Error ?? "adb not found. Install Android platform-tools or set a custom path in Settings.";
                 return null;
             }
             error = null;
-            return new AppServices(path, commandLog);
+            return new AppServices(resolution.ResolvedPath, commandLog);
         }
         catch (Exception ex)
         {

@@ -10,6 +10,8 @@ public sealed class ModuleInfo
     public string Description { get; init; } = "";
     public string? UpdateJson { get; init; }
     public string? SourceHost { get; init; }
+    /// <summary>Optional explicit source repository URL from module.prop.</summary>
+    public string? RepositoryUrl { get; init; }
     /// <summary>module.prop banner= value (https URL or local filename).</summary>
     public string? BannerUrl { get; init; }
     /// <summary>module.prop webuiIcon= (e.g. shortcut.png).</summary>
@@ -30,13 +32,14 @@ public sealed class ModuleInfo
     /// </summary>
     public bool RequiresRebootBeforeNextInstall { get; init; }
     public byte[]? BannerBytes { get; init; }
+    public byte[]? IconBytes { get; init; }
 
     public string DisplayState
     {
         get
         {
             if (PendingRemove) return "pending remove";
-            if (PendingUpdate) return "pending update";
+            if (PendingUpdate) return "updated";
             var baseState = Enabled ? "enabled" : "disabled";
             if (IsMetamodule) return $"{baseState} · metamodule";
             return baseState;

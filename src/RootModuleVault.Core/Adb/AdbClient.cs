@@ -24,6 +24,9 @@ public sealed class AdbClient
         return new AdbClient(path, log);
     }
 
+    public Task<AdbResult> GetVersionAsync(CancellationToken ct = default)
+        => RunAsync(["version"], serial: null, ct);
+
     public async Task<IReadOnlyList<(string Serial, string State)>> ListDevicesAsync(CancellationToken ct = default)
     {
         var result = await RunAsync(["devices"], serial: null, ct).ConfigureAwait(false);

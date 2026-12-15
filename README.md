@@ -6,12 +6,12 @@ Attach your phone, save a library of your installed modules (list + zip files + 
 
 - Root managers: Magisk, KernelSU, APatch (detected by daemon)
 - Library zips: prefer original via `updateJson` when version matches; else reconstruct from `/data/adb/modules/<id>/`
-- Technology: .NET 10 + Avalonia (desktop first; mobile later from the same core)
+- Technology: .NET 10 + WPF (Windows desktop; shared core)
 
 ## Build
 
 ```bash
-dotnet build RootModuleVault.sln
+dotnet build RootModuleVault.slnx
 dotnet run --project src/RootModuleVault.Desktop
 ```
 
@@ -42,6 +42,6 @@ Product specs live on the `meta` branch under `.meta/`. Tracking: [issue #1](htt
 
 ```text
 src/RootModuleVault.Core      Shared ADB, adapters, packager, library, restore
-src/RootModuleVault.Desktop   Avalonia UI
+src/RootModuleVault.Desktop   WPF UI
 tests/RootModuleVault.Core.Tests
 ```

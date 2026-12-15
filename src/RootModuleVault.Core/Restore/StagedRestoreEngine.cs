@@ -39,11 +39,7 @@ public sealed class StagedRestoreEngine(AdbClient adb, LibraryStore libraryStore
         var manifest = libraryStore.Load(libraryName);
         EnrichInstallerHints(libraryName, manifest);
 
-        var ordered = manifest.Modules
-            .Where(m => !m.PendingRemove)
-            .OrderBy(m => InstallPriority(m))
-            .ThenBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var ordered = OrderForInstall(manifest.Modules.Where(m => !m.PendingRemove)).ToList();
         if (ordered.Count == 0)
         {
             progress?.Report("Library has no modules to restore.");
@@ -267,6 +263,12 @@ public sealed class StagedRestoreEngine(AdbClient adb, LibraryStore libraryStore
 
         return batches;
     }
+
+    public static IReadOnlyList<LibraryModuleEntry> OrderForInstall(IEnumerable<LibraryModuleEntry> entries)
+        => entries
+            .OrderBy(InstallPriority)
+            .ThenBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     internal static int InstallPriority(LibraryModuleEntry entry)
     {

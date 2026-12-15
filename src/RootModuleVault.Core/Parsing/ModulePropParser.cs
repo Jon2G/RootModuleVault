@@ -9,6 +9,8 @@ public sealed class ModuleProp
     public string Author { get; init; } = "";
     public string Description { get; init; } = "";
     public string? UpdateJson { get; init; }
+    /// <summary>Optional explicit repository/source/homepage URL from module.prop.</summary>
+    public string? Repository { get; init; }
     /// <summary>Card banner: local filename or https URL (e.g. Meow Zygisk).</summary>
     public string? Banner { get; init; }
     /// <summary>Optional WebUI / shortcut icon filename (e.g. shortcut.png).</summary>
@@ -45,6 +47,7 @@ public static class ModulePropParser
         map.TryGetValue("updateJson", out var updateJson);
         map.TryGetValue("banner", out var banner);
         map.TryGetValue("webuiIcon", out var webuiIcon);
+        var repository = FirstNonEmpty(map, "repository", "repo", "source", "homepage");
 
         var isMetamodule = false;
         if (map.TryGetValue("metamodule", out var metaRaw))
@@ -63,9 +66,21 @@ public static class ModulePropParser
             Author = author ?? "",
             Description = description ?? "",
             UpdateJson = string.IsNullOrWhiteSpace(updateJson) ? null : updateJson,
+            Repository = repository,
             Banner = string.IsNullOrWhiteSpace(banner) ? null : banner,
             WebuiIcon = string.IsNullOrWhiteSpace(webuiIcon) ? null : webuiIcon,
             IsMetamodule = isMetamodule
         };
+    }
+
+    private static string? FirstNonEmpty(Dictionary<string, string> map, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (map.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
+                return value.Trim();
+        }
+
+        return null;
     }
 }
