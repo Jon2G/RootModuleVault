@@ -1,5 +1,7 @@
 # Plan: RootModuleVault MVP
 
+Short agreed scope. Full artifacts: [../specs/001-mvp/](../specs/001-mvp/) · [constitution](../constitution.md) · [issue #1](https://github.com/Jon2G/RootModuleVault/issues/1)
+
 ## Scope (agreed Dec 14, 2026)
 Desktop admin for Android root modules over ADB. Magisk + KernelSU + APatch.
 - Detect device and root manager; list installed modules.
