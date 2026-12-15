@@ -1,0 +1,181 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:RootModuleVault.Desktop.ViewModels"
+        xmlns:controls="using:RootModuleVault.Desktop.Controls"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="720"
+        x:Class="RootModuleVault.Desktop.Views.MainWindow"
+        x:Name="RootWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/app.ico"
+        Title="RootModuleVault"
+        Width="1100" Height="720">
+
+  <Design.DataContext>
+    <vm:MainViewModel />
+  </Design.DataContext>
+
+  <Grid Margin="12" RowDefinitions="Auto,*,Auto,Auto">
+    <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,8">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <StackPanel Grid.Column="0" Spacing="2">
+          <TextBlock FontSize="20" FontWeight="SemiBold" Text="RootModuleVault" />
+          <TextBlock Text="{Binding DeviceSerial, StringFormat=Device: {0}}" />
+          <TextBlock Text="{Binding DeviceModel, StringFormat=Model: {0}}" />
+          <TextBlock Text="{Binding ManagerLabel}" />
+          <TextBlock Text="{Binding LibrariesPath, StringFormat=Libraries: {0}}" Opacity="0.75" TextWrapping="Wrap" />
+        </StackPanel>
+        <ComboBox Grid.Column="1" Width="140" Margin="8,0"
+                  ItemsSource="{Binding ManagerChoices}"
+                  SelectedItem="{Binding OverrideManager}"
+                  PlaceholderText="Manager override"
+                  ToolTip.Tip="Force Magisk, KernelSU, or APatch when more than one daemon is detected" />
+        <Button Grid.Column="2" Content="Apply override" Command="{Binding ApplyManagerOverrideCommand}" Margin="4,0"
+                ToolTip.Tip="Apply the selected manager override and reload installed modules" />
+        <Button Grid.Column="3" Content="Refresh device" Command="{Binding RefreshDeviceCommand}" Margin="4,0"
+                ToolTip.Tip="Rediscover the ADB device, detect the root manager, and reload modules" />
+      </Grid>
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ProgressText}" Opacity="0.8" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <TabControl Grid.Row="1" Margin="0,4,0,0" MinHeight="160">
+      <TabItem Header="Installed">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <Button Content="Reload list" Command="{Binding ReloadModulesCommand}"
+                    ToolTip.Tip="Refresh the installed module list from /data/adb/modules" />
+            <TextBox Width="160" PlaceholderText="Library name" Text="{Binding LibraryName}"
+                     ToolTip.Tip="Name used when saving the current device modules into a library" />
+            <Button Content="Save library" Command="{Binding SaveLibraryCommand}"
+                    ToolTip.Tip="Package installed modules (and LSPosed extras when present) into AppData libraries" />
+            <Button Content="Remove all..." Command="{Binding RemoveAllCommand}"
+                    ToolTip.Tip="Mark every installed module for removal, then reboot (on-disk libraries are kept)" />
+          </StackPanel>
+          <ListBox ItemsSource="{Binding Modules}"
+                   SelectedItem="{Binding SelectedInstalledModule}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModuleRowViewModel">
+                <Border Padding="8" Margin="0,2"
+                        ToolTip.Tip="{Binding CardToolTip}"
+                        Background="Transparent">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="{Binding EnableDisableLabel}"
+                                Command="{Binding #RootWindow.((vm:MainViewModel)DataContext).ToggleDisabledCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Toggle the Magisk/KSU/APatch disable flag (usually needs a reboot)" />
+                      <Separator />
+                      <MenuItem Header="Remove…"
+                                Command="{Binding #RootWindow.((vm:MainViewModel)DataContext).RemoveSelectedCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Mark this module for removal on the next reboot" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Width="120" Height="68" CornerRadius="4" ClipToBounds="True"
+                            Background="#1A000000" IsVisible="{Binding HasBanner}">
+                      <Image Source="{Binding Banner}" Stretch="UniformToFill" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock FontWeight="SemiBold" Text="{Binding Name}" />
+                      <TextBlock Opacity="0.8"
+                                 Text="{Binding Id, StringFormat={}{0}}" />
+                      <TextBlock Text="{Binding Version, StringFormat=Version: {0}}" />
+                      <TextBlock Text="{Binding Author, StringFormat=Author: {0}}" />
+                      <TextBlock Text="{Binding State, StringFormat=State: {0}}" />
+                      <TextBlock Text="{Binding Flags}" IsVisible="{Binding RequiresRebootBeforeNextInstall}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Source, StringFormat=Source: {0}}" />
+                      <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.85" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Library">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <ComboBox Width="180" ItemsSource="{Binding Libraries}" SelectedItem="{Binding SelectedLibrary}"
+                      ToolTip.Tip="Choose a saved library under AppData" />
+            <Button Content="Load" Command="{Binding LoadLibraryCommand}"
+                    ToolTip.Tip="Load the selected library manifest and module cards" />
+            <Button Content="Install selected" Command="{Binding InstallFromLibraryCommand}"
+                    CommandParameter="{Binding SelectedLibraryModule}"
+                    ToolTip.Tip="Install the selected library module zip to the connected device" />
+            <ComboBox SelectedIndex="{Binding BatchSizeChoice}" Width="120"
+                      ToolTip.Tip="How many modules to install between reboot checkpoints during staged restore">
+              <ComboBoxItem Content="Batch: 1" />
+              <ComboBoxItem Content="Batch: 3" />
+              <ComboBoxItem Content="Batch: all" />
+            </ComboBox>
+            <Button Content="Staged restore..." Command="{Binding StagedRestoreCommand}"
+                    ToolTip.Tip="Install the whole library in batches with reboot and verify after each batch" />
+          </StackPanel>
+          <ListBox ItemsSource="{Binding LibraryModules}"
+                   SelectedItem="{Binding SelectedLibraryModule}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModuleRowViewModel">
+                <Border Padding="8" Margin="0,2"
+                        ToolTip.Tip="{Binding CardToolTip}"
+                        Background="Transparent">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Install"
+                                Command="{Binding #RootWindow.((vm:MainViewModel)DataContext).InstallFromLibraryCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Install this library zip to the connected device" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Width="120" Height="68" CornerRadius="4" ClipToBounds="True"
+                            Background="#1A000000" IsVisible="{Binding HasBanner}">
+                      <Image Source="{Binding Banner}" Stretch="UniformToFill" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock FontWeight="SemiBold" Text="{Binding Name}" />
+                      <TextBlock Text="{Binding Id}" />
+                      <TextBlock Text="{Binding Version, StringFormat=Version: {0}}" />
+                      <TextBlock Text="{Binding State, StringFormat=State: {0}}" />
+                      <TextBlock Text="{Binding Flags}" IsVisible="{Binding RequiresRebootBeforeNextInstall}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.85" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+
+    <GridSplitter Grid.Row="2" Height="6" Margin="0,8,0,0" ResizeDirection="Rows"
+                  IsVisible="{Binding IsAdbLogExpanded}"
+                  ToolTip.Tip="Drag to resize the ADB console" />
+
+    <Border Grid.Row="3" BorderThickness="1" CornerRadius="4" Padding="8,6"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+            Height="{Binding AdbLogPanelHeight}"
+            MinHeight="{Binding AdbLogPanelMinHeight}">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
+          <ToggleButton DockPanel.Dock="Left" Padding="4,2" BorderThickness="0" Background="Transparent"
+                        FontWeight="SemiBold" IsChecked="{Binding IsAdbLogExpanded}"
+                        ToolTip.Tip="Expand or collapse the ADB console">
+            <TextBlock Text="ADB log" />
+          </ToggleButton>
+          <Button DockPanel.Dock="Right" Content="Clear" Padding="8,2"
+                  Command="{Binding ClearAdbLogCommand}"
+                  IsEnabled="{Binding IsAdbLogExpanded}"
+                  ToolTip.Tip="Clear the live ADB console (no history is kept)" />
+        </DockPanel>
+        <controls:AdbLogViewer DataContext="{Binding AdbLog}"
+                               IsVisible="{Binding #RootWindow.((vm:MainViewModel)DataContext).IsAdbLogExpanded}" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

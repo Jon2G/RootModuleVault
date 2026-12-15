@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RootModuleVault.Core/RootModuleVault.Core.csproj" />
+    <Project Path="src/RootModuleVault.Desktop/RootModuleVault.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RootModuleVault.Core.Tests/RootModuleVault.Core.Tests.csproj" />
+  </Folder>
+</Solution>
