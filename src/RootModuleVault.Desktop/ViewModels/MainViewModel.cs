@@ -1,12 +1,12 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using Avalonia;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Win32;
 using RootModuleVault.Core.Adapters;
 using RootModuleVault.Core.Adb;
 using RootModuleVault.Core.Composition;
@@ -23,6 +23,8 @@ public partial class MainViewModel : ViewModelBase
     private const double ExpandedAdbLogHeight = 200;
     private const double CollapsedAdbLogHeight = 42;
     private readonly IDialogService _dialogs;
+    private readonly ModuleRowActions _installedRowActions;
+    private readonly ModuleRowActions _libraryRowActions;
     private AppSettings _settings;
     private AppServices? _services;
     private IRootManagerAdapter? _adapter;
@@ -33,6 +35,17 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(IDialogService? dialogs = null)
     {
         _dialogs = dialogs ?? new UiDialogService();
+        _installedRowActions = new ModuleRowActions(
+            ToggleDisabled: ToggleDisabledAsync,
+            Remove: RemoveSelectedAsync,
+            Update: UpdateInstalledModuleAsync,
+            CheckUpdate: CheckSingleModuleUpdateAsync,
+            OpenSourceRepository: OpenSourceRepository);
+        _libraryRowActions = new ModuleRowActions(
+            Install: InstallFromLibraryAsync,
+            Update: UpdateLibraryModuleAsync,
+            CheckUpdate: CheckSingleModuleUpdateAsync,
+            OpenSourceRepository: OpenSourceRepository);
         _settings = AppSettingsStore.Load();
         AdbLog = new AdbCommandLog();
         DataPath = AppPaths.DataRoot;
@@ -58,7 +71,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] public partial string LibraryName { get; set; } = "default";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedLibrary))]
-    public partial string SelectedLibrary { get; set; } = "default";
+    public partial string? SelectedLibrary { get; set; } = "default";
     public bool HasSelectedLibrary =>
         !string.IsNullOrWhiteSpace(SelectedLibrary)
         && Libraries.Any(l => string.Equals(l, SelectedLibrary, StringComparison.OrdinalIgnoreCase));
@@ -116,6 +129,10 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] public partial bool IsTestingAdb { get; set; }
 
     public string AppVersion { get; }
+    public string AboutSubtitle => ".NET 10 · Avalonia (Cross-Platform Fluent Theme)";
+    public string AdbPathPlaceholder => OperatingSystem.IsWindows()
+        ? @"C:\platform-tools\adb.exe"
+        : "/usr/bin/adb";
     public string RepositoryUrl => "https://github.com/Jon2G/RootModuleVault";
     public string ReleasesUrl => "https://github.com/Jon2G/RootModuleVault/releases";
     public string IssuesUrl => "https://github.com/Jon2G/RootModuleVault/issues";
@@ -134,7 +151,7 @@ public partial class MainViewModel : ViewModelBase
 
     public double AdbLogPanelMinHeight => IsAdbLogExpanded ? 120 : CollapsedAdbLogHeight;
 
-    /// <summary>Live ADB console (WPF TextBox; capped; no undo/scrollback history).</summary>
+    /// <summary>Live ADB console (Avalonia TextBox; capped; no undo/scrollback history).</summary>
     public AdbCommandLog AdbLog { get; }
 
     public ObservableCollection<ModuleRowViewModel> Modules { get; } = [];
@@ -251,7 +268,7 @@ public partial class MainViewModel : ViewModelBase
             ClearInstalledRows();
             var list = await _adapter.ListModulesAsync(_serial);
             foreach (var m in list.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
-                AddInstalledRow(new ModuleRowViewModel(m));
+                AddInstalledRow(new ModuleRowViewModel(m, _installedRowActions));
             _hasLoadedDeviceModules = true;
             RecomputeDeviceBackupDiff();
             IsInstalledLoading = false;
@@ -307,7 +324,8 @@ public partial class MainViewModel : ViewModelBase
             {
                 if (!await _dialogs.ConfirmAsync(
                         "Overwrite library",
-                        $"Library '{name}' already exists. Overwrite it with the current device modules?"))
+                        $"Library '{name}' already exists. Overwrite it with the current device modules?",
+                        isDestructive: true))
                     return;
             }
 
@@ -360,7 +378,8 @@ public partial class MainViewModel : ViewModelBase
             EnsureServices();
             if (!await _dialogs.ConfirmAsync(
                     "Delete library",
-                    $"Permanently delete library '{name}' and all its backed-up zips and extras from disk? This cannot be undone."))
+                    $"Permanently delete library '{name}' and all its backed-up zips and extras from disk? This cannot be undone.",
+                    isDestructive: true))
                 return;
 
             var deleted = _services!.LibraryStore.DeleteLibrary(name);
@@ -465,7 +484,7 @@ public partial class MainViewModel : ViewModelBase
                     BannerBytes = bannerBytes,
                     IconBytes = iconBytes
                 };
-                var rowVm = new ModuleRowViewModel(info, bannerBytes, iconBytes);
+                var rowVm = new ModuleRowViewModel(info, _libraryRowActions, bannerBytes, iconBytes);
                 if (legacyBannerFileBytes is { Length: > 0 })
                     rowVm.TrySetLegacyMedia(legacyBannerFileBytes);
                 AddLibraryRow(rowVm);
@@ -507,7 +526,10 @@ public partial class MainViewModel : ViewModelBase
         {
             EnsureServices();
             if (_serial is null || _adapter is null) return;
-            if (!await _dialogs.ConfirmAsync("Remove module", $"Mark '{row.Id}' for removal on next reboot?"))
+            if (!await _dialogs.ConfirmAsync(
+                    "Remove module",
+                    $"Mark '{row.Id}' for removal on next reboot?",
+                    isDestructive: true))
                 return;
             row.BeginBusy("Removing…");
             try
@@ -569,7 +591,10 @@ public partial class MainViewModel : ViewModelBase
         {
             EnsureServices();
             if (_serial is null || _adapter is null) return;
-            if (!await _dialogs.ConfirmAsync("Remove all", "Mark ALL modules for removal? On-disk library will NOT be deleted."))
+            if (!await _dialogs.ConfirmAsync(
+                    "Remove all",
+                    "Mark ALL modules for removal? On-disk library will NOT be deleted.",
+                    isDestructive: true))
                 return;
 
             IsInstalledLoading = true;
@@ -1126,7 +1151,8 @@ public partial class MainViewModel : ViewModelBase
 
             if (!await _dialogs.ConfirmAsync(
                     "Uninstall selected modules",
-                    $"Mark {targets.Count} module(s) for removal on next reboot? On-disk libraries will NOT be deleted.\n\n{FormatModuleListPreview(targets)}"))
+                    $"Mark {targets.Count} module(s) for removal on next reboot? On-disk libraries will NOT be deleted.\n\n{FormatModuleListPreview(targets)}",
+                    isDestructive: true))
                 return;
 
             IsInstalledBusy = true;
@@ -1522,7 +1548,7 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            Process.Start(new ProcessStartInfo(safeUrl) { UseShellExecute = true });
+            DesktopLauncher.OpenTarget(safeUrl);
             Status = $"Opened: {safeUrl}";
         }
         catch (Exception ex)
@@ -1536,7 +1562,7 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-            Process.Start(new ProcessStartInfo(AppPaths.DataRoot) { UseShellExecute = true });
+            DesktopLauncher.OpenTarget(AppPaths.DataRoot);
             Status = $"Opened data folder: {AppPaths.DataRoot}";
         }
         catch (Exception ex)
@@ -1546,29 +1572,31 @@ public partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void BrowseAdbPath()
+    private async Task BrowseAdbPathAsync()
     {
-        var dialog = new OpenFileDialog
+        try
         {
-            Title = "Select ADB executable",
-            Filter = "ADB executable (adb.exe)|adb.exe|Executables (*.exe)|*.exe|All files (*.*)|*.*",
-            CheckFileExists = true
-        };
+            string? initialDir = null;
+            if (!string.IsNullOrWhiteSpace(CustomAdbPath))
+            {
+                var candidate = Directory.Exists(CustomAdbPath)
+                    ? CustomAdbPath
+                    : Path.GetDirectoryName(CustomAdbPath);
+                if (!string.IsNullOrWhiteSpace(candidate) && Directory.Exists(candidate))
+                    initialDir = candidate;
+            }
 
-        if (!string.IsNullOrWhiteSpace(CustomAdbPath))
-        {
-            var initialDir = Directory.Exists(CustomAdbPath)
-                ? CustomAdbPath
-                : Path.GetDirectoryName(CustomAdbPath);
-            if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir))
-                dialog.InitialDirectory = initialDir;
+            var selected = await _dialogs.PickFileAsync("Select ADB executable", initialDir);
+            if (!string.IsNullOrWhiteSpace(selected))
+            {
+                CustomAdbPath = selected;
+                UseCustomAdbPath = true;
+                AdbTestResult = "";
+            }
         }
-
-        if (dialog.ShowDialog() == true)
+        catch (Exception ex)
         {
-            CustomAdbPath = dialog.FileName;
-            UseCustomAdbPath = true;
-            AdbTestResult = "";
+            Status = $"Failed to open file picker: {ex.Message}";
         }
     }
 
@@ -1577,7 +1605,7 @@ public partial class MainViewModel : ViewModelBase
     {
         if (UseCustomAdbPath && string.IsNullOrWhiteSpace(CustomAdbPath))
         {
-            AdbTestResult = "Enter or browse to an adb.exe path, or choose Auto-detect.";
+            AdbTestResult = "Enter or browse to an adb executable path, or choose Auto-detect.";
             Status = AdbTestResult;
             return;
         }
@@ -1868,7 +1896,7 @@ public partial class MainViewModel : ViewModelBase
         var preservedLibraryName = LibraryName;
         var desiredSelected = !string.IsNullOrWhiteSpace(selectLibrary) ? selectLibrary : SelectedLibrary;
 
-        // Diff in-place instead of Clear()+Add() so WPF ComboBox bindings never reset Text/SelectedItem.
+        // Diff in-place instead of Clear()+Add() so Avalonia ComboBox bindings never reset Text/SelectedItem.
         for (var i = Libraries.Count - 1; i >= 0; i--)
         {
             if (!latest.Any(n => string.Equals(n, Libraries[i], StringComparison.OrdinalIgnoreCase)))
@@ -1953,9 +1981,12 @@ public partial class MainViewModel : ViewModelBase
 
     private void ClearInstalledRows()
     {
-        foreach (var row in Modules)
+        var removed = Modules.ToArray();
+        foreach (var row in removed)
             row.PropertyChanged -= OnInstalledRowPropertyChanged;
         Modules.Clear();
+        foreach (var row in removed)
+            row.Dispose();
         UpdateInstalledSelectionState();
     }
 
@@ -1967,9 +1998,12 @@ public partial class MainViewModel : ViewModelBase
 
     private void ClearLibraryRows()
     {
-        foreach (var row in LibraryModules)
+        var removed = LibraryModules.ToArray();
+        foreach (var row in removed)
             row.PropertyChanged -= OnLibraryRowPropertyChanged;
         LibraryModules.Clear();
+        foreach (var row in removed)
+            row.Dispose();
         UpdateLibrarySelectionState();
     }
 
@@ -2120,11 +2154,13 @@ public partial class MainViewModel : ViewModelBase
 
     private static Task RunOnUiAsync(Action action)
     {
-        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
-            return dispatcher.InvokeAsync(action).Task;
+        if (Application.Current is null || Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
 
-        action();
-        return Task.CompletedTask;
+        return Dispatcher.UIThread.InvokeAsync(action).GetTask();
     }
 
     private static void HydrateMetadataFromZip(string zipPath, LibraryModuleEntry entry)

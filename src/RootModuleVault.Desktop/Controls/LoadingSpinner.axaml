@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="RootModuleVault.Desktop.Controls.LoadingSpinner"
+             x:DataType="x:Object"
+             Width="16"
+             Height="16"
+             IsHitTestVisible="False">
+  <UserControl.Styles>
+    <Style Selector="Canvas#SpinnerCanvas.spinning">
+      <Style.Animations>
+        <Animation Duration="0:0:0.85" IterationCount="Infinite">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0" />
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360" />
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Viewbox Stretch="Uniform">
+    <Grid Width="24" Height="24">
+      <Ellipse Width="20"
+               Height="20"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               Stroke="{DynamicResource AppTextPrimaryBrush}"
+               StrokeThickness="2.5"
+               Opacity="0.2" />
+      <Canvas x:Name="SpinnerCanvas"
+              Width="24"
+              Height="24"
+              RenderTransformOrigin="50%,50%">
+        <Canvas.RenderTransform>
+          <RotateTransform Angle="0" />
+        </Canvas.RenderTransform>
+        <Path Data="M 12,2 A 10,10 0 0 1 22,12"
+              Stroke="{DynamicResource AppTextPrimaryBrush}"
+              StrokeThickness="2.5"
+              StrokeLineCap="Round" />
+      </Canvas>
+    </Grid>
+  </Viewbox>
+</UserControl>

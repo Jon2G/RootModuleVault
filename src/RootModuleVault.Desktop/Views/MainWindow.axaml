@@ -1,0 +1,573 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:RootModuleVault.Desktop.ViewModels"
+        xmlns:controls="using:RootModuleVault.Desktop.Controls"
+        x:Class="RootModuleVault.Desktop.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="avares://RootModuleVault.Desktop/Assets/app.ico"
+        Title="RootModuleVault"
+        Width="1100"
+        Height="720">
+
+  <Window.Styles>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+  </Window.Styles>
+
+  <Grid Margin="12">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" MinHeight="160" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="{Binding AdbLogPanelHeight, Mode=TwoWay, Converter={StaticResource DoubleToGridLength}}"
+                     MinHeight="{Binding AdbLogPanelMinHeight}" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+      <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto">
+        <StackPanel Grid.Column="0">
+          <TextBlock FontSize="20" FontWeight="SemiBold" Text="RootModuleVault" Margin="0,0,0,2" />
+          <TextBlock Text="{Binding DeviceSerial, StringFormat='Device: {0}'}" Margin="0,0,0,2" />
+          <TextBlock Text="{Binding DeviceModel, StringFormat='Model: {0}'}" Margin="0,0,0,2" />
+          <TextBlock Text="{Binding ManagerLabel}" Margin="0,0,0,2" />
+          <TextBlock Text="{Binding LibrariesPath, StringFormat='Libraries: {0}'}" Opacity="0.75" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <ComboBox Grid.Column="1"
+                  x:Name="ManagerOverrideCombo"
+                  Width="185"
+                  Margin="8,0"
+                  VerticalAlignment="Top"
+                  ItemsSource="{Binding ManagerChoices}"
+                  SelectedItem="{Binding OverrideManager}"
+                  PlaceholderText="Manager override"
+                  ToolTip.Tip="Force Magisk, KernelSU, or APatch when more than one daemon is detected" />
+
+        <Button Grid.Column="2"
+                Content="Apply override"
+                Command="{Binding ApplyManagerOverrideCommand}"
+                Margin="4,0"
+                VerticalAlignment="Top"
+                ToolTip.Tip="Apply the selected manager override and reload installed modules" />
+
+        <Button Grid.Column="3"
+                Content="Refresh device"
+                Command="{Binding RefreshDeviceCommand}"
+                Margin="4,0"
+                VerticalAlignment="Top"
+                ToolTip.Tip="Rediscover the ADB device, detect the root manager, and reload modules" />
+      </Grid>
+
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,0,0,4" />
+      <TextBlock Text="{Binding ProgressText}" Opacity="0.8" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <TabControl Grid.Row="1" Margin="0,4,0,0" MinHeight="160">
+      <TabItem Header="Installed">
+        <DockPanel Margin="4">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button Content="Reload list"
+                    Command="{Binding ReloadModulesCommand}"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Refresh the installed module list from /data/adb/modules" />
+            <Button Content="Check updates"
+                    Command="{Binding CheckInstalledUpdatesCommand}"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Fetch remote updateJson files to check for newer releases of installed modules" />
+
+            <ComboBox x:Name="LibraryNameCombo"
+                      Width="180"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center"
+                      IsEditable="True"
+                      ItemsSource="{Binding Libraries}"
+                      Text="{Binding LibraryName, Mode=TwoWay}"
+                      PlaceholderText="Library name"
+                      DropDownOpened="OnLibrariesDropDownOpened"
+                      ToolTip.Tip="Pick an existing library to overwrite or type a new library name" />
+
+            <Button Content="Save library"
+                    Command="{Binding SaveLibraryCommand}"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Package installed modules (and LSPosed extras when present) into local libraries" />
+            <Button Content="Remove all..."
+                    Command="{Binding RemoveAllCommand}"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Mark every installed module for removal, then reboot (on-disk libraries are kept)" />
+            <StackPanel Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="10,0,0,0"
+                        IsVisible="{Binding IsInstalledBusy}">
+              <controls:LoadingSpinner Width="15" Height="15" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding InstalledBusyText}" FontSize="12" Opacity="0.8" VerticalAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
+
+          <Border DockPanel.Dock="Top"
+                  Margin="0,0,0,8"
+                  Padding="8,5"
+                  CornerRadius="4"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource AppCardBorderBrush}"
+                  IsVisible="{Binding HasCheckedInstalledModules}">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="{Binding InstalledSelectionSummary}"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="0,0,12,0" />
+              <Button Content="Enable"
+                      Command="{Binding BulkEnableInstalledCommand}"
+                      IsEnabled="{Binding CanBulkEnableInstalled}"
+                      Padding="10,3"
+                      Margin="0,0,6,0"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Enable all checked disabled modules on the connected device" />
+              <Button Content="Disable"
+                      Command="{Binding BulkDisableInstalledCommand}"
+                      IsEnabled="{Binding CanBulkDisableInstalled}"
+                      Padding="10,3"
+                      Margin="0,0,6,0"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Disable all checked enabled modules on the connected device" />
+              <Button Content="Update…"
+                      Command="{Binding BulkUpdateInstalledCommand}"
+                      IsEnabled="{Binding CanBulkUpdateInstalled}"
+                      Padding="10,3"
+                      Margin="0,0,6,0"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Update all checked modules that have a newer online or backup version" />
+              <Button Content="Uninstall…"
+                      Command="{Binding BulkUninstallInstalledCommand}"
+                      Padding="10,3"
+                      Margin="0,0,12,0"
+                      ToolTip.Tip="Mark all checked modules for removal on the next reboot" />
+              <Button Content="Select all"
+                      Command="{Binding SelectAllInstalledCommand}"
+                      Padding="8,3"
+                      Margin="0,0,6,0"
+                      ToolTip.Tip="Check all installed modules" />
+              <Button Content="Clear"
+                      Command="{Binding ClearInstalledSelectionCommand}"
+                      Padding="8,3"
+                      ToolTip.Tip="Uncheck all installed modules" />
+            </WrapPanel>
+          </Border>
+
+          <Grid>
+            <ListBox ItemsSource="{Binding Modules}"
+                     SelectedItem="{Binding SelectedInstalledModule}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ModuleRowViewModel">
+                  <controls:ModuleListItemView>
+                    <controls:ModuleListItemView.ContextMenu>
+                      <ContextMenu x:DataType="vm:ModuleRowViewModel">
+                        <MenuItem Header="{Binding EnableDisableLabel}"
+                                  Command="{Binding ToggleDisabledCommand}"
+                                  ToolTip.Tip="Toggle the Magisk/KSU/APatch disable flag (usually needs a reboot)" />
+                        <MenuItem Header="{Binding UpdateMenuLabel}"
+                                  Command="{Binding UpdateCommand}"
+                                  IsEnabled="{Binding CanUpdate}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  ToolTip.Tip="Download and install the newer online release (or newer backup copy) onto the connected device" />
+                        <MenuItem Header="Check for update"
+                                  Command="{Binding CheckUpdateCommand}"
+                                  IsEnabled="{Binding CanCheckUpdate}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  ToolTip.Tip="Fetch this module's remote updateJson to check for a newer version" />
+                        <MenuItem Header="Open source repository"
+                                  Command="{Binding OpenSourceRepositoryCommand}"
+                                  IsEnabled="{Binding HasSourceRepository}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  ToolTip.Tip="Open this module's source repository in your default browser" />
+                        <Separator />
+                        <MenuItem Header="Remove…"
+                                  Command="{Binding RemoveCommand}"
+                                  ToolTip.Tip="Mark this module for removal on the next reboot" />
+                      </ContextMenu>
+                    </controls:ModuleListItemView.ContextMenu>
+                  </controls:ModuleListItemView>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Grid IsVisible="{Binding IsInstalledLoading}">
+              <Border Background="{DynamicResource AppOverlayBgBrush}" CornerRadius="4" />
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <controls:LoadingSpinner Width="28" Height="28" Margin="0,0,0,8" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding InstalledLoadingText}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding ProgressText}"
+                           FontSize="12"
+                           Opacity="0.8"
+                           Margin="0,4,0,0"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           MaxWidth="420" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Library">
+        <DockPanel Margin="4">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <ComboBox Width="180"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center"
+                      ItemsSource="{Binding Libraries}"
+                      SelectedItem="{Binding SelectedLibrary}"
+                      DropDownOpened="OnLibrariesDropDownOpened"
+                      ToolTip.Tip="Choose a saved library from local storage" />
+            <Button Content="Load"
+                    Command="{Binding LoadLibraryCommand}"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Load the selected library manifest and module cards" />
+            <Button Content="Delete…"
+                    Command="{Binding DeleteLibraryCommand}"
+                    IsEnabled="{Binding HasSelectedLibrary}"
+                    ToolTip.ShowOnDisabled="True"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Permanently delete the selected library and all its backed-up files from disk" />
+            <Button Content="Check updates"
+                    Command="{Binding CheckLibraryUpdatesCommand}"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Fetch remote updateJson files to check for newer releases of backed-up modules" />
+            <Button Content="Install selected"
+                    Command="{Binding InstallFromLibraryCommand}"
+                    CommandParameter="{Binding SelectedLibraryModule}"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Install the selected library module zip to the connected device" />
+            <ComboBox SelectedIndex="{Binding BatchSizeChoice}"
+                      Width="120"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center"
+                      ToolTip.Tip="How many modules to install between reboot checkpoints during staged restore">
+              <ComboBoxItem Content="Batch: 1" />
+              <ComboBoxItem Content="Batch: 3" />
+              <ComboBoxItem Content="Batch: all" />
+            </ComboBox>
+            <Button Content="Staged restore..."
+                    Command="{Binding StagedRestoreCommand}"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="Install the whole library in batches with reboot and verify after each batch" />
+            <StackPanel Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="10,0,0,0"
+                        IsVisible="{Binding IsLibraryBusy}">
+              <controls:LoadingSpinner Width="15" Height="15" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding LibraryBusyText}" FontSize="12" Opacity="0.8" VerticalAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
+
+          <Border DockPanel.Dock="Top"
+                  Margin="0,0,0,8"
+                  Padding="8,5"
+                  CornerRadius="4"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource AppCardBorderBrush}"
+                  IsVisible="{Binding HasCheckedLibraryModules}">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="{Binding LibrarySelectionSummary}"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Margin="0,0,12,0" />
+              <Button Content="Install…"
+                      Command="{Binding BulkInstallLibraryCommand}"
+                      Padding="10,3"
+                      Margin="0,0,6,0"
+                      ToolTip.Tip="Install all checked library modules onto the connected device in safe priority order" />
+              <Button Content="Update in backup…"
+                      Command="{Binding BulkUpdateLibraryCommand}"
+                      IsEnabled="{Binding CanBulkUpdateLibrary}"
+                      Padding="10,3"
+                      Margin="0,0,12,0"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Update all checked backed-up modules that have a newer online or device version" />
+              <Button Content="Select all"
+                      Command="{Binding SelectAllLibraryCommand}"
+                      Padding="8,3"
+                      Margin="0,0,6,0"
+                      ToolTip.Tip="Check all modules in this library" />
+              <Button Content="Clear"
+                      Command="{Binding ClearLibrarySelectionCommand}"
+                      Padding="8,3"
+                      ToolTip.Tip="Uncheck all library modules" />
+            </WrapPanel>
+          </Border>
+
+          <Grid>
+            <ListBox ItemsSource="{Binding LibraryModules}"
+                     SelectedItem="{Binding SelectedLibraryModule}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ModuleRowViewModel">
+                  <controls:ModuleListItemView>
+                    <controls:ModuleListItemView.ContextMenu>
+                      <ContextMenu x:DataType="vm:ModuleRowViewModel">
+                        <MenuItem Header="Install"
+                                  Command="{Binding InstallCommand}"
+                                  ToolTip.Tip="Install this library zip to the connected device" />
+                        <MenuItem Header="{Binding UpdateMenuLabel}"
+                                  Command="{Binding UpdateCommand}"
+                                  IsEnabled="{Binding CanUpdate}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  ToolTip.Tip="Update this backed-up module from the newer online release or from the connected device" />
+                        <MenuItem Header="Check for update"
+                                  Command="{Binding CheckUpdateCommand}"
+                                  IsEnabled="{Binding CanCheckUpdate}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  ToolTip.Tip="Fetch this module's remote updateJson to check for a newer version" />
+                        <MenuItem Header="Open source repository"
+                                  Command="{Binding OpenSourceRepositoryCommand}"
+                                  IsEnabled="{Binding HasSourceRepository}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  ToolTip.Tip="Open this module's source repository in your default browser" />
+                      </ContextMenu>
+                    </controls:ModuleListItemView.ContextMenu>
+                  </controls:ModuleListItemView>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Grid IsVisible="{Binding IsLibraryLoading}">
+              <Border Background="{DynamicResource AppOverlayBgBrush}" CornerRadius="4" />
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <controls:LoadingSpinner Width="28" Height="28" Margin="0,0,0,8" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding LibraryLoadingText}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding ProgressText}"
+                           FontSize="12"
+                           Opacity="0.8"
+                           Margin="0,4,0,0"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           MaxWidth="420" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Settings">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+          <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+            <Border CornerRadius="6"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource AppCardBorderBrush}"
+                    Padding="14"
+                    Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="ADB Executable" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBlock Text="Choose automatic discovery (bundled platform-tools, then system PATH) or specify a custom adb executable path or folder."
+                           Opacity="0.8"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,10" />
+
+                <RadioButton GroupName="AdbPathMode"
+                             Content="Auto-detect ADB (recommended)"
+                             IsChecked="{Binding UseAutoDetectAdb, Mode=TwoWay}"
+                             Margin="0,0,0,6"
+                             ToolTip.Tip="Automatically locate adb from bundled platform-tools or your system PATH" />
+
+                <RadioButton GroupName="AdbPathMode"
+                             Content="Use custom ADB path"
+                             IsChecked="{Binding UseCustomAdbPath, Mode=TwoWay}"
+                             Margin="0,0,0,8"
+                             ToolTip.Tip="Specify a custom adb executable file or a platform-tools folder" />
+
+                <Grid Margin="22,0,0,10"
+                      ColumnDefinitions="*,Auto"
+                      IsEnabled="{Binding UseCustomAdbPath}">
+                  <TextBox Grid.Column="0"
+                           Margin="0,0,8,0"
+                           Text="{Binding CustomAdbPath, Mode=TwoWay}"
+                           PlaceholderText="{Binding AdbPathPlaceholder}"
+                           ToolTip.Tip="Full path to the adb executable or the platform-tools directory containing it" />
+
+                  <Button Grid.Column="1"
+                          Content="Browse…"
+                          Command="{Binding BrowseAdbPathCommand}"
+                          Padding="12,4"
+                          ToolTip.ShowOnDisabled="True"
+                          ToolTip.Tip="Browse for an adb executable on your computer" />
+                </Grid>
+
+                <TextBlock Text="{Binding EffectiveAdbPathDisplay}"
+                           Opacity="0.85"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,10" />
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <Button Content="Save settings"
+                          Command="{Binding SaveAdbSettingsCommand}"
+                          Padding="12,4"
+                          Margin="0,0,8,0"
+                          ToolTip.Tip="Persist the ADB path setting and apply it immediately" />
+                  <Button Content="Test ADB"
+                          Command="{Binding TestAdbCommand}"
+                          Padding="12,4"
+                          Margin="0,0,8,0"
+                          ToolTip.Tip="Run 'adb version' using the currently selected ADB path" />
+                  <Button Content="Reset to auto-detect"
+                          Command="{Binding ResetAdbToAutoDetectCommand}"
+                          Padding="12,4"
+                          Margin="0,0,10,0"
+                          ToolTip.Tip="Clear any custom ADB path and return to automatic discovery" />
+                  <controls:LoadingSpinner Width="16"
+                                           Height="16"
+                                           VerticalAlignment="Center"
+                                           IsVisible="{Binding IsTestingAdb}" />
+                </StackPanel>
+
+                <TextBlock Text="{Binding AdbTestResult}"
+                           TextWrapping="Wrap"
+                           Opacity="0.9"
+                           Margin="0,4,0,0" />
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius="6"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource AppCardBorderBrush}"
+                    Padding="14">
+              <StackPanel>
+                <TextBlock Text="User Data &amp; Storage" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Text="{Binding DataPath, StringFormat='Data folder: {0}'}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                <TextBlock Text="{Binding LibrariesPath, StringFormat='Libraries: {0}'}" TextWrapping="Wrap" Opacity="0.85" Margin="0,0,0,3" />
+                <TextBlock Text="{Binding SettingsFilePath, StringFormat='Settings file: {0}'}" TextWrapping="Wrap" Opacity="0.85" Margin="0,0,0,10" />
+                <Button Content="Open data folder"
+                        Command="{Binding OpenDataFolderCommand}"
+                        HorizontalAlignment="Left"
+                        Padding="12,4"
+                        ToolTip.Tip="Open the RootModuleVault data folder in your file manager" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="About">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+          <Border MaxWidth="680"
+                  HorizontalAlignment="Left"
+                  CornerRadius="6"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource AppCardBorderBrush}"
+                  Padding="18">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <Image Source="avares://RootModuleVault.Desktop/Assets/app-icon.png"
+                       Width="48"
+                       Height="48"
+                       Margin="0,0,14,0"
+                       RenderOptions.BitmapInterpolationMode="HighQuality"
+                       VerticalAlignment="Center" />
+                <StackPanel VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="RootModuleVault"
+                               FontSize="20"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0" />
+                    <Border CornerRadius="10"
+                            Padding="8,2"
+                            Background="#0F6CBD"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Application version">
+                      <TextBlock Text="{Binding AppVersion, StringFormat='v{0}'}"
+                                 Foreground="White"
+                                 FontSize="11"
+                                 FontWeight="SemiBold" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding AboutSubtitle}" Opacity="0.75" Margin="0,2,0,0" />
+                </StackPanel>
+              </StackPanel>
+
+              <TextBlock Text="Desktop admin for Android root modules over ADB. Back up installed Magisk, KernelSU, and APatch modules with LSPosed scopes, compare backups against your connected device, check and apply updates, and run staged restores."
+                         TextWrapping="Wrap"
+                         Opacity="0.9"
+                         Margin="0,0,0,14" />
+
+              <TextBlock Text="{Binding RepositoryUrl, StringFormat='Repository: {0}'}"
+                         Opacity="0.8"
+                         TextWrapping="Wrap"
+                         Margin="0,0,0,12" />
+
+              <WrapPanel Orientation="Horizontal">
+                <Button Content="Open GitHub repository"
+                        Command="{Binding OpenExternalUrlCommand}"
+                        CommandParameter="{Binding RepositoryUrl}"
+                        Padding="12,5"
+                        Margin="0,0,8,6"
+                        ToolTip.Tip="Open the RootModuleVault GitHub repository in your default browser" />
+                <Button Content="View releases"
+                        Command="{Binding OpenExternalUrlCommand}"
+                        CommandParameter="{Binding ReleasesUrl}"
+                        Padding="12,5"
+                        Margin="0,0,8,6"
+                        ToolTip.Tip="Open the RootModuleVault Releases page on GitHub" />
+                <Button Content="Report an issue"
+                        Command="{Binding OpenExternalUrlCommand}"
+                        CommandParameter="{Binding IssuesUrl}"
+                        Padding="12,5"
+                        Margin="0,0,8,6"
+                        ToolTip.Tip="Open the RootModuleVault GitHub Issues tracker" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+
+    <GridSplitter Grid.Row="2"
+                  Height="6"
+                  Margin="0,8,0,0"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Center"
+                  ResizeDirection="Rows"
+                  ResizeBehavior="PreviousAndNext"
+                  IsVisible="{Binding IsAdbLogExpanded}"
+                  ToolTip.Tip="Drag to resize the ADB console" />
+
+    <Border Grid.Row="3"
+            BorderThickness="1"
+            CornerRadius="4"
+            Padding="8,5"
+            BorderBrush="{DynamicResource AppCardBorderBrush}">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+          <ToggleButton DockPanel.Dock="Left"
+                        Padding="6,2"
+                        BorderThickness="0"
+                        Background="Transparent"
+                        FontWeight="SemiBold"
+                        IsChecked="{Binding IsAdbLogExpanded}"
+                        ToolTip.Tip="Expand or collapse the ADB console">
+            <TextBlock Text="ADB log" />
+          </ToggleButton>
+          <Button DockPanel.Dock="Right"
+                  Content="Clear"
+                  Padding="8,2"
+                  Command="{Binding ClearAdbLogCommand}"
+                  IsEnabled="{Binding IsAdbLogExpanded}"
+                  ToolTip.ShowOnDisabled="True"
+                  ToolTip.Tip="Clear the live ADB console (no history is kept)" />
+        </DockPanel>
+        <Border IsVisible="{Binding IsAdbLogExpanded}" Margin="0,6,0,0">
+          <controls:AdbLogViewer DataContext="{Binding AdbLog}" />
+        </Border>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

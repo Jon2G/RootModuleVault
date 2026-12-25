@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:adb="using:RootModuleVault.Core.Adb"
+             x:Class="RootModuleVault.Desktop.Controls.AdbLogViewer"
+             x:DataType="adb:AdbCommandLog">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+      <CheckBox x:Name="AutoScrollBox"
+                Content="Auto-scroll"
+                IsChecked="True"
+                VerticalAlignment="Center"
+                Margin="0,0,12,0"
+                ToolTip.Tip="Automatically scroll to the newest ADB log lines as they arrive" />
+      <Button Content="Copy all"
+              Padding="8,2"
+              Click="OnCopyAllClick"
+              ToolTip.Tip="Copy the visible ADB log text" />
+    </StackPanel>
+
+    <TextBox x:Name="LogTextBox"
+             IsReadOnly="True"
+             AcceptsReturn="True"
+             TextWrapping="NoWrap"
+             IsUndoEnabled="False"
+             UndoLimit="0"
+             FontFamily="JetBrains Mono, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace"
+             FontSize="12"
+             VerticalContentAlignment="Top"
+             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+             ScrollViewer.VerticalScrollBarVisibility="Auto">
+      <TextBox.ContextMenu>
+        <ContextMenu x:DataType="adb:AdbCommandLog">
+          <MenuItem Header="Copy"
+                    Click="OnCopySelectionClick"
+                    InputGesture="Ctrl+C"
+                    ToolTip.Tip="Copy the selected ADB log text (or all visible text if nothing is selected)" />
+          <MenuItem Header="Copy all"
+                    Click="OnCopyAllClick"
+                    ToolTip.Tip="Copy all visible ADB log text to the clipboard" />
+          <MenuItem Header="Select all"
+                    Click="OnSelectAllClick"
+                    InputGesture="Ctrl+A"
+                    ToolTip.Tip="Select all visible text in the ADB log console" />
+        </ContextMenu>
+      </TextBox.ContextMenu>
+    </TextBox>
+  </DockPanel>
+</UserControl>

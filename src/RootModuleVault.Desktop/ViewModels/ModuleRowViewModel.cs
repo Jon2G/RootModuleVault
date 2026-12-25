@@ -1,20 +1,57 @@
 using System.IO;
-using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using RootModuleVault.Core.Models;
 using RootModuleVault.Core.Packaging;
 using RootModuleVault.Core.Parsing;
 
 namespace RootModuleVault.Desktop.ViewModels;
 
-public sealed partial class ModuleRowViewModel : ObservableObject
-{
-    private int _busyCount;
+public sealed record ModuleRowActions(
+    Func<ModuleRowViewModel, Task>? ToggleDisabled = null,
+    Func<ModuleRowViewModel, Task>? Remove = null,
+    Func<ModuleRowViewModel, Task>? Install = null,
+    Func<ModuleRowViewModel, Task>? Update = null,
+    Func<ModuleRowViewModel, Task>? CheckUpdate = null,
+    Action<ModuleRowViewModel>? OpenSourceRepository = null);
 
-    public ModuleRowViewModel(ModuleInfo module, byte[]? bannerBytes = null, byte[]? iconBytes = null)
+public sealed partial class ModuleRowViewModel : ObservableObject, IDisposable
+{
+    private readonly AsyncRelayCommand? _updateCommand;
+    private readonly AsyncRelayCommand? _checkUpdateCommand;
+    private readonly RelayCommand? _openSourceRepositoryCommand;
+    private int _busyCount;
+    private bool _disposed;
+
+    public ModuleRowViewModel(
+        ModuleInfo module,
+        ModuleRowActions? actions = null,
+        byte[]? bannerBytes = null,
+        byte[]? iconBytes = null)
     {
         Module = module;
         SourceRepositoryUrl = ModuleSourceResolver.Resolve(module);
+
+        ToggleDisabledCommand = actions?.ToggleDisabled is { } toggle
+            ? new AsyncRelayCommand(() => toggle(this))
+            : null;
+        RemoveCommand = actions?.Remove is { } remove
+            ? new AsyncRelayCommand(() => remove(this))
+            : null;
+        InstallCommand = actions?.Install is { } install
+            ? new AsyncRelayCommand(() => install(this))
+            : null;
+        _updateCommand = actions?.Update is { } update
+            ? new AsyncRelayCommand(() => update(this), () => CanUpdate)
+            : null;
+        _checkUpdateCommand = actions?.CheckUpdate is { } check
+            ? new AsyncRelayCommand(() => check(this), () => CanCheckUpdate)
+            : null;
+        _openSourceRepositoryCommand = actions?.OpenSourceRepository is { } openRepo
+            ? new RelayCommand(() => openRepo(this), () => HasSourceRepository)
+            : null;
 
         if (bannerBytes is { Length: > 0 })
             TrySetBanner(bannerBytes);
@@ -28,13 +65,22 @@ public sealed partial class ModuleRowViewModel : ObservableObject
     }
 
     public ModuleInfo Module { get; }
+    public ICommand? ToggleDisabledCommand { get; }
+    public ICommand? RemoveCommand { get; }
+    public ICommand? InstallCommand { get; }
+    public ICommand? UpdateCommand => _updateCommand;
+    public ICommand? CheckUpdateCommand => _checkUpdateCommand;
+    public ICommand? OpenSourceRepositoryCommand => _openSourceRepositoryCommand;
+
     public string Id => Module.Id;
     public string Name => Module.Name;
     public string Version => Module.Version;
     public string Author => Module.Author;
+    public string AuthorDisplay => string.IsNullOrWhiteSpace(Module.Author) ? "" : $"Author: {Module.Author}";
     public string Description => Module.Description;
     public string State => Module.DisplayState;
     public string Source => Module.SourceHost ?? "";
+    public string SourceDisplay => string.IsNullOrWhiteSpace(Module.SourceHost) ? "" : $"Source: {Module.SourceHost}";
     public string Size => Module.SizeBytes is long b and > 0 ? FormatSize(b) : "";
     public string StatusKind => Module.PendingRemove
         ? "PendingRemove"
@@ -110,8 +156,6 @@ public sealed partial class ModuleRowViewModel : ObservableObject
     {
         get
         {
-            if (Module.IsMetamodule && Module.HasMetaInstallScript)
-                return "metamodule · reboot before next install";
             if (Module.IsMetamodule)
                 return "metamodule · reboot before next install";
             if (Module.RequiresRebootBeforeNextInstall)
@@ -121,9 +165,9 @@ public sealed partial class ModuleRowViewModel : ObservableObject
     }
 
     [ObservableProperty] public partial bool IsChecked { get; set; }
-    [ObservableProperty] public partial BitmapImage? Banner { get; set; }
+    [ObservableProperty] public partial Bitmap? Banner { get; set; }
     [ObservableProperty] public partial bool HasBanner { get; set; }
-    [ObservableProperty] public partial BitmapImage? Icon { get; set; }
+    [ObservableProperty] public partial Bitmap? Icon { get; set; }
     [ObservableProperty] public partial bool HasIcon { get; set; }
 
     [ObservableProperty]
@@ -177,6 +221,11 @@ public sealed partial class ModuleRowViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSourceRepository), nameof(CardToolTip))]
     public partial string? SourceRepositoryUrl { get; set; }
+
+    partial void OnIsOutdatedVsPeerChanged(bool value) => _updateCommand?.NotifyCanExecuteChanged();
+    partial void OnHasRemoteUpdateChanged(bool value) => _updateCommand?.NotifyCanExecuteChanged();
+    partial void OnLatestRemoteZipUrlChanged(string? value) => _updateCommand?.NotifyCanExecuteChanged();
+    partial void OnSourceRepositoryUrlChanged(string? value) => _openSourceRepositoryCommand?.NotifyCanExecuteChanged();
 
     public void BeginBusy(string text)
     {
@@ -297,40 +346,70 @@ public sealed partial class ModuleRowViewModel : ObservableObject
 
     public void TrySetBanner(byte[] bytes)
     {
-        var bitmap = TryDecodeBitmap(bytes);
-        Banner = bitmap;
-        HasBanner = bitmap is not null;
+        if (_disposed)
+            return;
+
+        ReplaceBanner(TryDecodeBitmap(bytes));
     }
 
     public void TrySetIcon(byte[] bytes)
     {
-        var bitmap = TryDecodeBitmap(bytes);
-        Icon = bitmap;
-        HasIcon = bitmap is not null;
+        if (_disposed)
+            return;
+
+        ReplaceIcon(TryDecodeBitmap(bytes));
     }
 
-    /// <summary>
-    /// Classifies a single legacy cached library image as a square icon or a wide banner by aspect ratio.
-    /// </summary>
+    // Classifies a single legacy cached library image as a square icon or a wide banner by aspect ratio.
     public void TrySetLegacyMedia(byte[] bytes)
     {
+        if (_disposed)
+            return;
+
         var bitmap = TryDecodeBitmap(bytes);
         if (bitmap is null)
             return;
 
-        var isSquareish = bitmap.PixelWidth > 0
-                          && bitmap.PixelHeight > 0
-                          && (double)bitmap.PixelWidth / bitmap.PixelHeight < 1.35;
+        var isSquareish = bitmap.PixelSize.Width > 0
+                          && bitmap.PixelSize.Height > 0
+                          && (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height < 1.35;
         if (isSquareish)
-        {
-            Icon = bitmap;
-            HasIcon = true;
-        }
+            ReplaceIcon(bitmap);
         else
-        {
-            Banner = bitmap;
-            HasBanner = true;
-        }
+            ReplaceBanner(bitmap);
+    }
+
+    public void DisposeMedia()
+    {
+        ReplaceBanner(null);
+        ReplaceIcon(null);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        DisposeMedia();
+    }
+
+    private void ReplaceBanner(Bitmap? bitmap)
+    {
+        var previous = Banner;
+        Banner = bitmap;
+        HasBanner = bitmap is not null;
+        if (!ReferenceEquals(previous, bitmap))
+            previous?.Dispose();
+    }
+
+    private void ReplaceIcon(Bitmap? bitmap)
+    {
+        var previous = Icon;
+        Icon = bitmap;
+        HasIcon = bitmap is not null;
+        if (!ReferenceEquals(previous, bitmap))
+            previous?.Dispose();
     }
 
     private static string FormatSize(long bytes)
@@ -342,18 +421,12 @@ public sealed partial class ModuleRowViewModel : ObservableObject
         return $"{bytes} B";
     }
 
-    private static BitmapImage? TryDecodeBitmap(byte[] bytes)
+    private static Bitmap? TryDecodeBitmap(byte[] bytes)
     {
         try
         {
             using var ms = new MemoryStream(bytes);
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.StreamSource = ms;
-            bitmap.EndInit();
-            bitmap.Freeze();
-            return bitmap;
+            return new Bitmap(ms);
         }
         catch
         {

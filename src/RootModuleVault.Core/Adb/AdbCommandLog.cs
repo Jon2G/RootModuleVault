@@ -13,6 +13,7 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 {
     private readonly SynchronizationContext? _sync = SynchronizationContext.Current;
     private readonly object _batchSync = new();
+    private readonly object _liveSync = new();
     private readonly Timer _flushTimer;
     private List<string> _pending = [];
     private int _droppedPending;
@@ -47,7 +48,7 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 
     public void Append(string command, string? stdout, string? stderr, int exitCode)
     {
-        if (_disposed)
+        if (IsDisposed())
             return;
 
         var stamp = DateTime.Now.ToString("HH:mm:ss");
@@ -61,15 +62,15 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 
     public void AppendLine(string rawLine)
     {
-        if (_disposed)
-            return;
-
         var line = NormalizeLine(rawLine);
         if (line.Length == 0)
             return;
 
         lock (_batchSync)
         {
+            if (_disposed)
+                return;
+
             _pending.Add(line);
             _droppedPending += LiveLogUiBatching.TrimPendingOverflow(_pending);
             if (_pending.Count >= LiveLogUiBatching.FlushLineThreshold)
@@ -81,52 +82,67 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 
     public void Clear()
     {
-        _flushTimer.Change(Timeout.Infinite, Timeout.Infinite);
         lock (_batchSync)
         {
+            if (_disposed)
+                return;
+            StopFlushTimerLocked();
             _pending = [];
             _droppedPending = 0;
         }
 
         PostUi(() =>
         {
-            LiveLines.Clear();
+            lock (_liveSync)
+                LiveLines.Clear();
             LiveLinesChanged?.Invoke(this, EventArgs.Empty);
         });
     }
 
     public void FlushPending()
     {
-        _flushTimer.Change(Timeout.Infinite, Timeout.Infinite);
-        if (_disposed)
-            return;
+        lock (_batchSync)
+        {
+            if (_disposed)
+                return;
+            StopFlushTimerLocked();
+        }
+
         PostUi(FlushUiBatch);
     }
 
     public string ExportLiveText(int maxLines = int.MaxValue)
     {
         FlushPendingSynchronously();
-        if (LiveLines.Count == 0)
-            return "";
-
-        var start = 0;
-        var count = LiveLines.Count;
-        if (maxLines < count)
+        lock (_liveSync)
         {
-            start = count - maxLines;
-            count = maxLines;
-        }
+            if (LiveLines.Count == 0)
+                return "";
 
-        return string.Join(Environment.NewLine, LiveLines.Skip(start).Take(count));
+            var start = 0;
+            var count = LiveLines.Count;
+            if (maxLines < count)
+            {
+                start = count - maxLines;
+                count = maxLines;
+            }
+
+            return string.Join(Environment.NewLine, LiveLines.Skip(start).Take(count));
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _flushTimer.Dispose();
+        lock (_batchSync)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _flushTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+
         FlushPendingSynchronously();
+        _flushTimer.Dispose();
     }
 
     private static IEnumerable<string> SplitNonEmpty(string? text)
@@ -156,9 +172,21 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 
     private void OnFlushTimerElapsed()
     {
-        if (_disposed)
+        if (IsDisposed())
             return;
         PostUi(FlushUiBatch);
+    }
+
+    private bool IsDisposed()
+    {
+        lock (_batchSync)
+            return _disposed;
+    }
+
+    private void StopFlushTimerLocked()
+    {
+        if (!_disposed)
+            _flushTimer.Change(Timeout.Infinite, Timeout.Infinite);
     }
 
     private void ScheduleDebouncedFlush()
@@ -169,8 +197,10 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 
     private void FlushPendingSynchronously()
     {
-        _flushTimer.Change(Timeout.Infinite, Timeout.Infinite);
-        if (_sync is null)
+        lock (_batchSync)
+            StopFlushTimerLocked();
+
+        if (_sync is null || ReferenceEquals(SynchronizationContext.Current, _sync))
         {
             FlushUiBatch();
             return;
@@ -191,12 +221,11 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
 
     private void FlushUiBatch()
     {
-        _flushTimer.Change(Timeout.Infinite, Timeout.Infinite);
-
         List<string> batch;
         int dropped;
         lock (_batchSync)
         {
+            StopFlushTimerLocked();
             if (_pending.Count == 0 && _droppedPending == 0)
                 return;
 
@@ -215,10 +244,14 @@ public sealed class AdbCommandLog : INotifyPropertyChanged, IDisposable
         if (batch.Count == 0)
             return;
 
-        foreach (var line in batch)
-            LiveLines.Add(line);
+        lock (_liveSync)
+        {
+            foreach (var line in batch)
+                LiveLines.Add(line);
 
-        LiveLogUiBatching.TrimToCap(LiveLines);
+            LiveLogUiBatching.TrimToCap(LiveLines);
+        }
+
         LiveLinesChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
-using System.Windows;
-using System.Windows.Data;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
 
 namespace RootModuleVault.Desktop.Converters;
 
@@ -19,6 +20,6 @@ public sealed class DoubleToGridLengthConverter : IValueConverter
         if (value is GridLength gl && gl.IsAbsolute)
             return gl.Value;
 
-        return Binding.DoNothing;
+        return BindingOperations.DoNothing;
     }
 }
