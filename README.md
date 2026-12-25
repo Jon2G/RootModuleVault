@@ -47,10 +47,6 @@ Libraries, LSPosed extras, and related config live under the OS user-config fold
 
 See [CHANGELOG.md](CHANGELOG.md) for every notable change (Keep a Changelog).
 
-## Planning
-
-Product specs live on the `meta` branch under `.meta/`. Tracking: [issue #1](https://github.com/Jon2G/RootModuleVault/issues/1).
-
 ## Layout
 
 ```text
